@@ -16,11 +16,19 @@ done
 
 command -v crontab >/dev/null || { printf 'error: crontab is required\n' >&2; exit 1; }
 command -v flock >/dev/null || { printf 'error: flock is required\n' >&2; exit 1; }
+aws_bin=$(command -v aws) || { printf 'error: AWS CLI v2 is required on PATH\n' >&2; exit 1; }
+# Cron provides only a minimal PATH, so pin the directory holding this aws.
+cron_path="$(dirname -- "$aws_bin"):/usr/local/bin:/usr/bin:/bin"
 
 state_dir=${XDG_STATE_HOME:-${HOME}/.local/state}/ec2ctl
 mkdir -p -m 700 "$state_dir"
 marker='# ec2-on-demand weekly maintenance'
-cron_command="0 3 * * 6 /usr/bin/flock -n '$state_dir/maintenance.lock' /usr/bin/env EC2CTL_LOCK_HELD=1 '$repo_dir/bin/ec2ctl' --profile '$profile' maintain >> '$state_dir/cron.log' 2>&1"
+# Debian/Ubuntu cron ignores CRON_TZ and schedules in the host timezone, so run
+# hourly and proceed only at Saturday 03:00 America/Chicago (DST-aware). Cron
+# requires % to be escaped.
+# shellcheck disable=SC2016 # Expanded by cron's shell at run time, not here.
+chicago_guard='[ "$(TZ=America/Chicago date +\%u\%H)" = 603 ] &&'
+cron_command="0 * * * * $chicago_guard /usr/bin/flock -n '$state_dir/maintenance.lock' /usr/bin/env PATH='$cron_path' EC2CTL_LOCK_HELD=1 '$repo_dir/bin/ec2ctl' --profile '$profile' maintain >> '$state_dir/cron.log' 2>&1"
 existing=$(crontab -l 2>/dev/null || true)
 filtered=$(printf '%s\n' "$existing" | awk -v marker="$marker" '
   $0 == "CRON_TZ=America/Chicago" { next }
@@ -30,7 +38,6 @@ filtered=$(printf '%s\n' "$existing" | awk -v marker="$marker" '
 ')
 {
   printf '%s\n' "$filtered"
-  printf 'CRON_TZ=America/Chicago\n'
   printf '%s\n%s\n' "$marker" "$cron_command"
 } | awk 'NF || previous { print } { previous=NF }' | crontab -
 
