@@ -66,7 +66,7 @@ EBS data persists through the required stop/start cycle, but RAM contents and an
 
 ![Maintenance flow: local Saturday cron starts the instance, waits for Systems Manager, installs updates, reboots and verifies when needed, then attempts shutdown and records the result. Failures also lead to shutdown cleanup.](docs/images/maintenance.svg)
 
-The schedule is **Saturday at 3:00 AM, America/Chicago**, on the local cron host. A missed run waits until the next Saturday; there is no automatic catch-up. Install it for the default AWS profile with:
+The schedule is **Saturday at 3:00 AM, America/Chicago**, on the local cron host, whatever the host's own timezone. Because Debian and Ubuntu cron ignore `CRON_TZ`, the entry runs hourly and proceeds only when Chicago time is Saturday 03:00, which also follows daylight saving time. A missed run waits until the next Saturday; there is no automatic catch-up. Install it for the default AWS profile with:
 
 ```bash
 ./scripts/install-cron --profile default
